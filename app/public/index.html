@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <!-- viewport-fit=cover: usa toda la pantalla del iPhone (también la zona del "notch") -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <!-- Esto hace que, al "Agregar a pantalla de inicio", se comporte como una app:
+         con ícono propio, nombre y a pantalla completa (sin la barra de Safari). -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#E4572E" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Road To Prime" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <!-- Ajustes de estilo recomendados por react-native-web -->
+    <style id="expo-reset">
+      html, body { height: 100%; background: #F6F5F2; }
+      body { overflow: hidden; }
+      #root { display: flex; height: 100%; flex: 1; }
+    </style>
+  </head>
+  <body>
+    <noscript>Necesitás activar JavaScript para usar Road To Prime.</noscript>
+    <div id="root"></div>
+  </body>
+</html>
