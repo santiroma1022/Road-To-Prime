@@ -1,0 +1,183 @@
+// =====================================================================
+// Capa de datos: TODAS las llamadas a la base están en este archivo.
+// Las pantallas nunca hablan con Supabase directamente: usan estas funciones.
+// Así, si mañana cambia una tabla, se arregla acá y no en cada pantalla.
+// =====================================================================
+import * as Crypto from 'expo-crypto';
+
+import { supabase } from './supabase';
+import { addDays, weekStart } from './dates';
+
+const BUCKET = 'pruebas'; // bucket privado con fotos de entrenos y capturas
+
+export type GroupKind = 'entrenamiento' | 'pantalla';
+export type Direction = 'al_menos' | 'como_maximo';
+export const KIND_LABEL = { entrenamiento: '🏋️ Entrenamiento', pantalla: '📵 Menos pantalla' } as const;
+export type Profile = { id: string; name: string; bio: string | null };
+export type Group = { id: string; name: string; kind: GroupKind; invite_code: string; role?: string };
+export type Member = { user_id: string; role: string; profiles: { name: string; bio: string | null } | null };
+export type Workout = {
+  id: string; user_id: string; done_on: string; activity: string | null; minutes: number | null;
+  km: number | null; note: string | null; media: string[]; created_at: string;
+  profiles: { name: string } | null; reactions: { user_id: string; emoji: string }[];
+};
+export type ScreenTime = { user_id: string; day: string; minutes: number; proof_path: string };
+export type Goal = {
+  id: string; group_id: string; user_id: string | null; title: string; target: number;
+  direction: Direction; period: string; starts_on: string; ends_on: string | null;
+};
+// Una foto elegida en el celular, antes de subirla.
+export type LocalFile = { uri: string; mimeType?: string | null; fileName?: string | null };
+
+// Si Supabase devuelve un error lo convertimos en excepción, para mostrarlo en pantalla.
+// (Si no hubo error, los datos están: por eso devolvemos el tipo sin "null".)
+function check<T>(res: { data: T; error: { message: string } | null }): NonNullable<T> {
+  if (res.error) throw new Error(res.error.message);
+  return res.data as NonNullable<T>;
+}
+
+// ---------- Cuenta ----------
+export async function signUp(email: string, password: string) {
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) throw new Error(error.message);
+  return data; // data.session es null si hay que confirmar el mail primero
+}
+export async function signIn(email: string, password: string) {
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(error.message === 'Invalid login credentials'
+    ? 'Mail o contraseña incorrectos (o la cuenta todavía no está confirmada).' : error.message);
+}
+export async function signOut() {
+  await supabase.auth.signOut();
+}
+
+// ---------- Perfil ----------
+// La cuenta (auth.users) la maneja Supabase; el perfil público (nombre, bio) lo creamos nosotros.
+export async function getProfile(uid: string): Promise<Profile | null> {
+  const { data, error } = await supabase.from('profiles').select('id, name, bio').eq('id', uid).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function saveProfile(uid: string, name: string, bio: string) {
+  check(await supabase.from('profiles').upsert({ id: uid, name, bio: bio || null }));
+}
+
+// ---------- Grupos ----------
+export async function myGroups(uid: string): Promise<Group[]> {
+  const rows = check(await supabase.from('group_members')
+    .select('role, groups(id, name, kind, invite_code)').eq('user_id', uid));
+  return (rows as any[]).filter((r) => r.groups).map((r) => ({ ...r.groups, role: r.role }));
+}
+export async function createGroup(name: string, kind: GroupKind): Promise<Group> {
+  // created_by lo completa la base con tu id, y un trigger te agrega como admin.
+  return check(await supabase.from('groups').insert({ name, kind }).select().single());
+}
+export async function joinGroup(code: string): Promise<string> {
+  // Función de la base: valida el código y te suma como miembro. Devuelve el id del grupo.
+  return check(await supabase.rpc('join_group', { code }));
+}
+export async function getGroup(id: string): Promise<Group | null> {
+  const { data, error } = await supabase.from('groups').select('id, name, kind, invite_code').eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function groupMembers(groupId: string): Promise<Member[]> {
+  return check(await supabase.from('group_members')
+    .select('user_id, role, profiles(name, bio)').eq('group_id', groupId)) as any;
+}
+export async function leaveGroup(groupId: string, uid: string) {
+  check(await supabase.from('group_members').delete().eq('group_id', groupId).eq('user_id', uid));
+}
+
+// ---------- Archivos (fotos y capturas) ----------
+// Cada uno sube a su carpeta: "<tu id>/<nombre al azar>.<ext>" (la base lo exige así).
+export async function uploadProof(uid: string, file: LocalFile): Promise<string> {
+  const type = file.mimeType || 'image/jpeg';
+  const ext = (file.fileName?.split('.').pop() || type.split('/')[1] || 'jpg').toLowerCase();
+  const path = `${uid}/${Crypto.randomUUID()}.${ext}`;
+  const body = await (await fetch(file.uri)).arrayBuffer(); // leemos el archivo del celular
+  check(await supabase.storage.from(BUCKET).upload(path, body, { contentType: type }));
+  return path;
+}
+// El bucket es privado: para mostrar una imagen pedimos links que duran 1 hora.
+export async function signedUrls(paths: string[]): Promise<Record<string, string>> {
+  if (!paths.length) return {};
+  const rows = check(await supabase.storage.from(BUCKET).createSignedUrls(paths, 3600));
+  const out: Record<string, string> = {};
+  for (const r of rows) if (r.path && r.signedUrl) out[r.path] = r.signedUrl;
+  return out;
+}
+
+// ---------- Entrenos ----------
+export async function addWorkout(uid: string, w: {
+  activity: string; minutes: number | null; km: number | null; note: string;
+  done_on: string; files: LocalFile[]; groupIds: string[];
+}) {
+  const media: string[] = [];
+  for (const f of w.files) media.push(await uploadProof(uid, f));
+  // Creamos el id acá (y no pedimos que la base lo devuelva) porque el permiso para VER
+  // un entreno se revisa con una función que todavía no ve la fila recién insertada.
+  const row = { id: Crypto.randomUUID() };
+  check(await supabase.from('workouts').insert({
+    id: row.id, activity: w.activity || null, minutes: w.minutes, km: w.km, note: w.note || null,
+    done_on: w.done_on, media,
+  }));
+  // El entreno se publica solo en los grupos que elegiste.
+  check(await supabase.from('workout_shares')
+    .insert(w.groupIds.map((group_id) => ({ workout_id: row.id, group_id }))));
+}
+export async function groupWorkouts(groupId: string): Promise<Workout[]> {
+  const rows = check(await supabase.from('workout_shares')
+    .select('workouts(id, user_id, done_on, activity, minutes, km, note, media, created_at, profiles(name), reactions(user_id, emoji))')
+    .eq('group_id', groupId).limit(100));
+  return (rows as any[]).map((r) => r.workouts).filter(Boolean)
+    .sort((a: Workout, b: Workout) => b.created_at.localeCompare(a.created_at));
+}
+export async function setReaction(uid: string, workoutId: string, emoji: string) {
+  check(await supabase.from('reactions')
+    .upsert({ user_id: uid, workout_id: workoutId, emoji }, { onConflict: 'user_id,workout_id' }));
+}
+export async function removeReaction(uid: string, workoutId: string) {
+  check(await supabase.from('reactions').delete().eq('user_id', uid).eq('workout_id', workoutId));
+}
+
+// ---------- Tiempo en pantalla ----------
+export async function saveScreenTime(uid: string, day: string, minutes: number, file: LocalFile) {
+  const proof_path = await uploadProof(uid, file);
+  // Una fila por persona y día: si ya cargaste ese día, se reemplaza.
+  check(await supabase.from('screen_time').upsert(
+    { user_id: uid, day, minutes, proof_path, updated_at: new Date().toISOString() },
+    { onConflict: 'user_id,day' }));
+}
+export async function screenTimes(userIds: string[], fromDay: string): Promise<ScreenTime[]> {
+  if (!userIds.length) return [];
+  return check(await supabase.from('screen_time').select('user_id, day, minutes, proof_path')
+    .in('user_id', userIds).gte('day', fromDay).order('day', { ascending: false }));
+}
+
+// ---------- Metas ----------
+export async function groupGoals(groupId: string): Promise<Goal[]> {
+  return check(await supabase.from('goals').select('*').eq('group_id', groupId)
+    .order('created_at', { ascending: false }));
+}
+// Tu meta semanal en un grupo. longTerm = sin fecha de fin (vale todas las semanas).
+export async function addMyGoal(uid: string, groupId: string, g: {
+  title: string; target: number; direction: Direction; longTerm: boolean;
+}) {
+  const monday = weekStart();
+  check(await supabase.from('goals').insert({
+    group_id: groupId, user_id: uid, title: g.title, target: g.target, direction: g.direction,
+    period: 'semana', starts_on: monday, ends_on: g.longTerm ? null : addDays(monday, 6),
+  }));
+}
+export async function deleteGoal(goalId: string) {
+  check(await supabase.from('goals').delete().eq('id', goalId));
+}
+// La meta que vale esta semana para una persona (la más nueva).
+export function activeGoal(goals: Goal[], uid: string): Goal | undefined {
+  const monday = weekStart();
+  return goals.find((g) => g.user_id === uid && g.starts_on <= monday && (g.ends_on == null || g.ends_on >= monday));
+}
+export function goalMet(goal: Goal, value: number): boolean {
+  return goal.direction === 'como_maximo' ? value <= goal.target : value >= goal.target;
+}
