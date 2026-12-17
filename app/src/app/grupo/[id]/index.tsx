@@ -4,9 +4,9 @@ import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, Share, StyleSheet, Text, View } from 'react-native';
 
-import { Badge, Body, Button, Card, H2, Muted, Row, Screen, colors, confirmAsk, showError } from '@/components/ui';
+import { Badge, Body, Button, Card, H2, Muted, Row, Screen, colors, confirmAsk, showError, showInfo } from '@/components/ui';
 import {
   KIND_LABEL, activeGoal, goalMet, groupGoals, groupMembers, groupWorkouts, leaveGroup, removeReaction,
   screenTimes, setReaction, signedUrls, getGroup,
@@ -54,8 +54,15 @@ export default function GroupScreen() {
   const invite = async () => {
     // Link que abre la app directo en "unirse". Mientras probamos con Expo Go, este link
     // empieza con exp://; en la app instalada de verdad empezará con roadtoprime://
+    // En la web, el link es la dirección de la página (https://...).
     const link = Linking.createURL(`unirse/${group.invite_code}`);
-    await Share.share({ message: `Sumate a "${group.name}" en Road To Prime: ${link}\n(o pegá este código en "Unirme": ${group.invite_code})` });
+    const message = `Sumate a "${group.name}" en Road To Prime: ${link}\n(o pegá este código en "Unirme": ${group.invite_code})`;
+    if (Platform.OS === 'web' && !navigator.share) {
+      // Navegadores de compu sin "compartir": copiamos el mensaje.
+      await navigator.clipboard.writeText(message);
+      return showInfo('Link copiado', 'Pegalo en WhatsApp o donde quieras.');
+    }
+    try { await Share.share({ message }); } catch { /* cerraste el menú de compartir */ }
   };
   const leave = async () => {
     if (!(await confirmAsk('¿Salir del grupo?'))) return;

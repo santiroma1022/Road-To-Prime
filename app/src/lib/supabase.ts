@@ -16,7 +16,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
     storage: Platform.OS === 'web' ? undefined : AsyncStorage,
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: false,
+    // En la web, si volvés desde el link del mail de confirmación, toma la sesión de la URL.
+    detectSessionInUrl: Platform.OS === 'web',
   },
 });
 

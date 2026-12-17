@@ -26,6 +26,22 @@ Es la primera versión funcional: simple a propósito, para probar la idea de pu
 
 También se puede ver en el navegador apretando `w` en la terminal (útil para probar rápido).
 
+## Versión web (para usarla sin la compu)
+El mismo código se publica como página web, que en el celular se "instala" en la pantalla de inicio.
+Es gratis (hosting de Expo, plan Free) y sirve para probar con amigos mientras no hay app en las tiendas.
+
+Publicar (desde la carpeta `app`, con la sesión de Expo iniciada: `npx expo login`):
+```
+npm run web:deploy
+```
+La primera vez pregunta si crear el proyecto en Expo (sí) y qué nombre usar en la dirección
+(ej. `road-to-prime` → https://road-to-prime.expo.app). Cada vez que cambies algo, volvé a correrlo.
+
+Instalarla en el iPhone: abrí la dirección en **Safari** → botón Compartir → **Agregar a pantalla de inicio**.
+En Android: abrila en Chrome → menú ⋮ → **Instalar app** / Agregar a pantalla principal.
+
+Lo que define cómo se ve al instalarla (ícono, nombre, colores) está en `public/`.
+
 ## Cómo está organizado
 ```
 src/
@@ -47,5 +63,6 @@ src/
 - La clave de Supabase que está en `lib/supabase.ts` es la pública: puede ir en la app.
   Los datos los protegen los permisos por fila (RLS) de la base. Nunca pongas la clave secreta acá.
 - Fotos y capturas van al bucket privado `pruebas`, cada una en la carpeta del usuario.
-- El link de invitación, mientras probamos con Expo Go, empieza con `exp://` y solo funciona con la
-  compu prendida. Con la app instalada de verdad empezará con `roadtoprime://`.
+- El link de invitación depende de dónde abras la app: en la web es la dirección https de la página
+  (lo puede abrir cualquiera); en Expo Go empieza con `exp://` y solo anda con la compu prendida;
+  en la app instalada desde las tiendas empezará con `roadtoprime://`.
