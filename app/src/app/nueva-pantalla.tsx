@@ -2,11 +2,13 @@
 // (Por ahora es manual: leer el tiempo "en vivo" depende de permisos de Apple/Android.)
 import { router } from 'expo-router';
 import { useState } from 'react';
+import { Text, View } from 'react-native';
 
 import { PhotoPicker } from '@/components/photo-picker';
-import { Button, Card, Choice, Field, Muted, Row, Screen, showError } from '@/components/ui';
+import { colors } from '@/components/theme';
+import { Button, Card, Choice, Field, Muted, Row, Screen, Section, showError } from '@/components/ui';
 import { saveScreenTime, type LocalFile } from '@/lib/db';
-import { addDays, prettyDay, todayAR } from '@/lib/dates';
+import { addDays, fmtMinutes, prettyDay, todayAR } from '@/lib/dates';
 import { useUserId } from '@/lib/session';
 
 const lastDays = () => Array.from({ length: 7 }, (_, i) => addDays(todayAR(), -i));
@@ -29,21 +31,30 @@ export default function NewScreenTime() {
 
   return (
     <Screen>
+      <Section>¿Qué día?</Section>
+      <Choice value={day} onChange={setDay} color={colors.screen}
+        options={lastDays().map((d) => ({ value: d, label: prettyDay(d) }))} />
+
+      <Section>¿Cuánto tiempo?</Section>
       <Card>
-        <Muted small>Día</Muted>
-        <Choice value={day} onChange={setDay} options={lastDays().map((d) => ({ value: d, label: prettyDay(d) }))} />
-        <Row>
+        <Row style={{ flexWrap: 'nowrap' }}>
           <Field label="Horas" value={hours} onChangeText={setHours} keyboardType="number-pad" placeholder="0" />
           <Field label="Minutos" value={mins} onChangeText={setMins} keyboardType="number-pad" placeholder="0" />
         </Row>
+        {total > 0 && (
+          <View style={{ alignItems: 'center' }}>
+            <Text style={{ fontSize: 34, fontWeight: '800', color: colors.screen }}>{fmtMinutes(total)}</Text>
+          </View>
+        )}
       </Card>
-      <Card>
-        <Muted small>Captura del reporte de tiempo en pantalla (obligatoria)</Muted>
-        <PhotoPicker files={files} onChange={setFiles} multiple={false} camera={false} />
-        <Muted small>En iPhone: Ajustes → Tiempo en pantalla. En Android: Ajustes → Bienestar digital. Sacá una captura y elegila acá.</Muted>
-      </Card>
+
+      <Section>Captura del reporte</Section>
+      <PhotoPicker files={files} onChange={setFiles} multiple={false} camera={false} color={colors.screen} label="Elegir captura" />
+      <Muted small>iPhone: Ajustes → Tiempo en pantalla. Android: Ajustes → Bienestar digital. Sacá una captura y elegila acá.</Muted>
       <Muted small>Se ve en todos tus grupos de Menos pantalla. Si ya cargaste ese día, se reemplaza.</Muted>
-      <Button title="Guardar" onPress={save} disabled={files.length === 0 || (hours === '' && mins === '')} />
+
+      <Button title="Guardar" icon="checkmark" color={colors.screen} onPress={save}
+        disabled={files.length === 0 || (hours === '' && mins === '')} />
     </Screen>
   );
 }

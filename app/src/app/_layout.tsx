@@ -4,7 +4,8 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
-import { Loading, colors } from '@/components/ui';
+import { colors } from '@/components/theme';
+import { Loading } from '@/components/ui';
 import { SessionProvider, useSession } from '@/lib/session';
 
 function RootStack() {
@@ -15,7 +16,8 @@ function RootStack() {
 
   return (
     <Stack screenOptions={{
-      headerTintColor: colors.brand, headerTitleStyle: { color: colors.text },
+      headerTintColor: colors.brand, headerTitleStyle: { color: colors.ink, fontWeight: '800' },
+      headerStyle: { backgroundColor: colors.bg }, headerShadowVisible: false,
       contentStyle: { backgroundColor: colors.bg }, headerBackTitle: 'Atrás',
     }}>
       <Stack.Protected guard={!signedIn}>
@@ -25,14 +27,13 @@ function RootStack() {
         <Stack.Screen name="crear-perfil" options={{ title: 'Tu perfil', headerBackVisible: false }} />
       </Stack.Protected>
       <Stack.Protected guard={ready}>
-        <Stack.Screen name="index" options={{ title: 'Road To Prime' }} />
-        <Stack.Screen name="perfil" options={{ title: 'Tu perfil' }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Inicio' }} />
         <Stack.Screen name="crear-grupo" options={{ title: 'Nuevo grupo', presentation: 'modal' }} />
         <Stack.Screen name="unirse/index" options={{ title: 'Unirme a un grupo', presentation: 'modal' }} />
-        <Stack.Screen name="grupo/[id]/index" options={{ title: 'Grupo' }} />
-        <Stack.Screen name="grupo/[id]/entreno" options={{ title: 'Cargar entreno', presentation: 'modal' }} />
-        <Stack.Screen name="grupo/[id]/pantalla" options={{ title: 'Cargar tiempo en pantalla', presentation: 'modal' }} />
+        <Stack.Screen name="grupo/[id]/index" options={{ headerShown: false, title: 'Grupo' }} />
         <Stack.Screen name="grupo/[id]/meta" options={{ title: 'Mi meta', presentation: 'modal' }} />
+        <Stack.Screen name="nuevo-entreno" options={{ title: 'Cargar entreno', presentation: 'modal' }} />
+        <Stack.Screen name="nueva-pantalla" options={{ title: 'Tiempo en pantalla', presentation: 'modal' }} />
       </Stack.Protected>
       {/* El link de invitación se puede abrir con o sin sesión. */}
       <Stack.Screen name="unirse/[code]" options={{ title: 'Invitación' }} />

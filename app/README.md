@@ -45,18 +45,21 @@ Lo que define cómo se ve al instalarla (ícono, nombre, colores) está en `publ
 ## Cómo está organizado
 ```
 src/
-  app/              ← cada archivo es una pantalla (Expo Router)
-    _layout.tsx     ← navegación y qué pantallas se ven con/sin sesión
-    login.tsx, crear-perfil.tsx, perfil.tsx
-    index.tsx       ← inicio: tus grupos
-    crear-grupo.tsx, unirse/
-    grupo/[id]/     ← un grupo: index (feed), entreno, pantalla, meta
-  components/       ← piezas visuales reutilizables (botones, tarjetas, elegir fotos)
+  app/                ← cada archivo es una pantalla (Expo Router)
+    _layout.tsx       ← navegación y qué pantallas se ven con/sin sesión
+    (tabs)/           ← las 3 pestañas de abajo: index (Grupos), cargar, perfil
+    login.tsx, crear-perfil.tsx, crear-grupo.tsx, unirse/
+    grupo/[id]/       ← un grupo: index (resumen de la semana + actividad) y meta
+    nuevo-entreno.tsx, nueva-pantalla.tsx  ← formularios de carga
+  components/
+    theme.ts          ← colores, tamaños y sombras: el estilo de toda la app
+    ui.tsx            ← piezas reutilizables (botones, tarjetas, avatares, barras)
+    photo-picker.tsx, photo-pager.tsx, profile-form.tsx
   lib/
-    supabase.ts     ← conexión con RoadBase
-    db.ts           ← TODAS las consultas a la base (el único archivo que habla con Supabase)
-    session.tsx     ← quién está conectado
-    dates.ts        ← fechas con hora de Argentina (semana de lunes a domingo)
+    supabase.ts       ← conexión con RoadBase
+    db.ts             ← TODAS las consultas a la base (el único archivo que habla con Supabase)
+    session.tsx       ← quién está conectado
+    dates.ts          ← fechas con hora de Argentina (semana de lunes a domingo)
 ```
 
 ## Notas
