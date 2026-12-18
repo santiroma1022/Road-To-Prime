@@ -127,8 +127,11 @@ export async function addWorkout(uid: string, w: {
     .insert(w.groupIds.map((group_id) => ({ workout_id: row.id, group_id }))));
 }
 export async function groupWorkouts(groupId: string): Promise<Workout[]> {
+  // "profiles!workouts_user_id_fkey": aclaramos que queremos el perfil del AUTOR del entreno.
+  // Sin esto la base no sabe si nos referimos al autor o a quienes reaccionaron (la tabla
+  // reactions también une entrenos con perfiles).
   const rows = check(await supabase.from('workout_shares')
-    .select('workouts(id, user_id, done_on, activity, minutes, km, note, media, created_at, profiles(name), reactions(user_id, emoji))')
+    .select('workouts(id, user_id, done_on, activity, minutes, km, note, media, created_at, profiles!workouts_user_id_fkey(name), reactions(user_id, emoji))')
     .eq('group_id', groupId).limit(100));
   return (rows as any[]).map((r) => r.workouts).filter(Boolean)
     .sort((a: Workout, b: Workout) => b.created_at.localeCompare(a.created_at));
