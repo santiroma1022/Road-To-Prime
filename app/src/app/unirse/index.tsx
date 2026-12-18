@@ -21,7 +21,7 @@ export default function JoinByCode() {
         <Field label="Link o código de invitación" value={text} onChangeText={setText}
           autoCapitalize="none" autoCorrect={false} placeholder="Pegalo acá" />
         <Muted small>Pedile el link a alguien del grupo: lo encuentra adentro del grupo, en «Invitar».</Muted>
-        <Button title="Unirme" onPress={join} disabled={!text.trim()} />
+        <Button title="Unirme" icon="enter-outline" onPress={join} disabled={!text.trim()} />
       </Card>
     </Screen>
   );

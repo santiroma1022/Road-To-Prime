@@ -68,6 +68,33 @@ export async function myGroups(uid: string): Promise<Group[]> {
     .select('role, groups(id, name, kind, invite_code)').eq('user_id', uid));
   return (rows as any[]).filter((r) => r.groups).map((r) => ({ ...r.groups, role: r.role }));
 }
+// Para la pantalla de inicio: cada grupo con sus caras y cuánto se movió esta semana.
+export type GroupOverview = Group & { members: { id: string; name: string }[]; weekCount: number };
+export async function groupsOverview(uid: string): Promise<GroupOverview[]> {
+  const groups = await myGroups(uid);
+  if (!groups.length) return [];
+  const ids = groups.map((g) => g.id);
+  const monday = weekStart();
+  const [members, shares] = await Promise.all([
+    supabase.from('group_members').select('group_id, user_id, profiles(name)').in('group_id', ids).then(check),
+    // "!inner" = solo las publicaciones cuyo entreno cumple el filtro de fecha.
+    supabase.from('workout_shares').select('group_id, workouts!inner(done_on)').in('group_id', ids)
+      .gte('workouts.done_on', monday).then(check),
+  ]);
+  const screenIds = [...new Set((members as any[]).filter((m) =>
+    groups.find((g) => g.id === m.group_id)?.kind === 'pantalla').map((m) => m.user_id))];
+  const screen = screenIds.length
+    ? check(await supabase.from('screen_time').select('user_id').in('user_id', screenIds).gte('day', monday))
+    : [];
+  return groups.map((g) => {
+    const mem = (members as any[]).filter((m) => m.group_id === g.id)
+      .map((m) => ({ id: m.user_id as string, name: (m.profiles?.name ?? '¿?') as string }));
+    const weekCount = g.kind === 'entrenamiento'
+      ? (shares as any[]).filter((x) => x.group_id === g.id).length
+      : (screen as any[]).filter((x) => mem.some((m) => m.id === x.user_id)).length;
+    return { ...g, members: mem, weekCount };
+  });
+}
 export async function createGroup(name: string, kind: GroupKind): Promise<Group> {
   // created_by lo completa la base con tu id, y un trigger te agrega como admin.
   return check(await supabase.from('groups').insert({ name, kind }).select().single());

@@ -30,5 +30,26 @@ export function prettyDay(isoDate: string): string {
 }
 
 export function fmtMinutes(m: number): string {
-  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`;
+}
+
+// "hace 5 min", "hace 3 h", "ayer", "lun 14/12"
+export function timeAgo(isoDateTime: string): string {
+  const diff = (Date.now() - new Date(isoDateTime).getTime()) / 60000; // minutos
+  if (diff < 1) return 'recién';
+  if (diff < 60) return `hace ${Math.floor(diff)} min`;
+  if (diff < 24 * 60) return `hace ${Math.floor(diff / 60)} h`;
+  return prettyDay(isoDateTime.slice(0, 10));
+}
+
+// "14 al 20 de dic"
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+export function weekLabel(monday: string = weekStart()): string {
+  const sunday = addDays(monday, 6);
+  const d = (iso: string) => Number(iso.slice(8, 10));
+  const m = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1];
+  return m(monday) === m(sunday)
+    ? `${d(monday)} al ${d(sunday)} de ${m(sunday)}`
+    : `${d(monday)} de ${m(monday)} al ${d(sunday)} de ${m(sunday)}`;
 }
