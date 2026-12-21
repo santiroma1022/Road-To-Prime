@@ -12,14 +12,14 @@ const BUCKET = 'pruebas'; // bucket privado con fotos de entrenos y capturas
 
 export type GroupKind = 'entrenamiento' | 'pantalla';
 export type Direction = 'al_menos' | 'como_maximo';
-export const KIND_LABEL = { entrenamiento: '🏋️ Entrenamiento', pantalla: '📵 Menos pantalla' } as const;
-export type Profile = { id: string; name: string; bio: string | null };
+export type Profile = { id: string; name: string; bio: string | null; avatar_path: string | null };
+type Author = { name: string; avatar_path: string | null };
 export type Group = { id: string; name: string; kind: GroupKind; invite_code: string; role?: string };
-export type Member = { user_id: string; role: string; profiles: { name: string; bio: string | null } | null };
+export type Member = { user_id: string; role: string; profiles: { name: string; bio: string | null; avatar_path: string | null } | null };
 export type Workout = {
   id: string; user_id: string; done_on: string; activity: string | null; minutes: number | null;
   km: number | null; note: string | null; media: string[]; created_at: string;
-  profiles: { name: string } | null; reactions: { user_id: string; emoji: string }[];
+  profiles: Author | null; reactions: { user_id: string; emoji: string; profiles: { name: string } | null }[];
 };
 export type ScreenTime = { user_id: string; day: string; minutes: number; proof_path: string };
 export type Goal = {
@@ -47,6 +47,15 @@ export async function signIn(email: string, password: string) {
   if (error) throw new Error(error.message === 'Invalid login credentials'
     ? 'Mail o contraseña incorrectos (o la cuenta todavía no está confirmada).' : error.message);
 }
+// Manda el mail para elegir una contraseña nueva. El link abre la versión web de la app.
+export async function sendPasswordReset(email: string, redirectTo?: string) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) throw new Error(error.message);
+}
+export async function setNewPassword(password: string) {
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw new Error(error.message);
+}
 export async function signOut() {
   await supabase.auth.signOut();
 }
@@ -54,12 +63,17 @@ export async function signOut() {
 // ---------- Perfil ----------
 // La cuenta (auth.users) la maneja Supabase; el perfil público (nombre, bio) lo creamos nosotros.
 export async function getProfile(uid: string): Promise<Profile | null> {
-  const { data, error } = await supabase.from('profiles').select('id, name, bio').eq('id', uid).maybeSingle();
+  const { data, error } = await supabase.from('profiles').select('id, name, bio, avatar_path').eq('id', uid).maybeSingle();
   if (error) throw new Error(error.message);
   return data;
 }
 export async function saveProfile(uid: string, name: string, bio: string) {
   check(await supabase.from('profiles').upsert({ id: uid, name, bio: bio || null }));
+}
+// La foto de perfil va al mismo bucket privado: la ven quienes comparten un grupo con vos.
+export async function saveAvatar(uid: string, file: LocalFile) {
+  const avatar_path = await uploadProof(uid, file);
+  check(await supabase.from('profiles').update({ avatar_path }).eq('id', uid));
 }
 
 // ---------- Grupos ----------
@@ -69,14 +83,14 @@ export async function myGroups(uid: string): Promise<Group[]> {
   return (rows as any[]).filter((r) => r.groups).map((r) => ({ ...r.groups, role: r.role }));
 }
 // Para la pantalla de inicio: cada grupo con sus caras y cuánto se movió esta semana.
-export type GroupOverview = Group & { members: { id: string; name: string }[]; weekCount: number };
+export type GroupOverview = Group & { members: { id: string; name: string; avatar: string | null }[]; weekCount: number };
 export async function groupsOverview(uid: string): Promise<GroupOverview[]> {
   const groups = await myGroups(uid);
   if (!groups.length) return [];
   const ids = groups.map((g) => g.id);
   const monday = weekStart();
   const [members, shares] = await Promise.all([
-    supabase.from('group_members').select('group_id, user_id, profiles(name)').in('group_id', ids).then(check),
+    supabase.from('group_members').select('group_id, user_id, profiles(name, avatar_path)').in('group_id', ids).then(check),
     // "!inner" = solo las publicaciones cuyo entreno cumple el filtro de fecha.
     supabase.from('workout_shares').select('group_id, workouts!inner(done_on)').in('group_id', ids)
       .gte('workouts.done_on', monday).then(check),
@@ -88,7 +102,7 @@ export async function groupsOverview(uid: string): Promise<GroupOverview[]> {
     : [];
   return groups.map((g) => {
     const mem = (members as any[]).filter((m) => m.group_id === g.id)
-      .map((m) => ({ id: m.user_id as string, name: (m.profiles?.name ?? '¿?') as string }));
+      .map((m) => ({ id: m.user_id as string, name: (m.profiles?.name ?? '¿?') as string, avatar: (m.profiles?.avatar_path ?? null) as string | null }));
     const weekCount = g.kind === 'entrenamiento'
       ? (shares as any[]).filter((x) => x.group_id === g.id).length
       : (screen as any[]).filter((x) => mem.some((m) => m.id === x.user_id)).length;
@@ -110,7 +124,7 @@ export async function getGroup(id: string): Promise<Group | null> {
 }
 export async function groupMembers(groupId: string): Promise<Member[]> {
   return check(await supabase.from('group_members')
-    .select('user_id, role, profiles(name, bio)').eq('group_id', groupId)) as any;
+    .select('user_id, role, profiles(name, bio, avatar_path)').eq('group_id', groupId)) as any;
 }
 export async function leaveGroup(groupId: string, uid: string) {
   check(await supabase.from('group_members').delete().eq('group_id', groupId).eq('user_id', uid));
@@ -153,15 +167,28 @@ export async function addWorkout(uid: string, w: {
   check(await supabase.from('workout_shares')
     .insert(w.groupIds.map((group_id) => ({ workout_id: row.id, group_id }))));
 }
+// "profiles!workouts_user_id_fkey": aclaramos que queremos el perfil del AUTOR del entreno.
+// Sin esto la base no sabe si nos referimos al autor o a quienes reaccionaron (la tabla
+// reactions también une entrenos con perfiles).
+const WORKOUT = 'id, user_id, done_on, activity, minutes, km, note, media, created_at, ' +
+  'profiles!workouts_user_id_fkey(name, avatar_path), reactions(user_id, emoji, profiles!reactions_user_id_fkey(name))';
 export async function groupWorkouts(groupId: string): Promise<Workout[]> {
-  // "profiles!workouts_user_id_fkey": aclaramos que queremos el perfil del AUTOR del entreno.
-  // Sin esto la base no sabe si nos referimos al autor o a quienes reaccionaron (la tabla
-  // reactions también une entrenos con perfiles).
-  const rows = check(await supabase.from('workout_shares')
-    .select('workouts(id, user_id, done_on, activity, minutes, km, note, media, created_at, profiles!workouts_user_id_fkey(name), reactions(user_id, emoji))')
-    .eq('group_id', groupId).limit(100));
+  // Ordenado en la base: si el grupo tiene más de 200 entrenos, llegan los más nuevos.
+  const rows = check(await supabase.from('workout_shares').select(`workouts(${WORKOUT})`)
+    .eq('group_id', groupId).order('workouts(created_at)', { ascending: false }).limit(200));
   return (rows as any[]).map((r) => r.workouts).filter(Boolean)
     .sort((a: Workout, b: Workout) => b.created_at.localeCompare(a.created_at));
+}
+export async function getWorkout(id: string): Promise<Workout | null> {
+  const { data, error } = await supabase.from('workouts').select(WORKOUT).eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as any;
+}
+// Todos mis entrenos (estén o no publicados en un grupo): para la racha y el progreso.
+export type MyWorkout = Pick<Workout, 'id' | 'done_on' | 'activity' | 'minutes' | 'media'>;
+export async function myWorkouts(uid: string): Promise<MyWorkout[]> {
+  return check(await supabase.from('workouts').select('id, done_on, activity, minutes, media')
+    .eq('user_id', uid).order('done_on', { ascending: false }).order('created_at', { ascending: false })) as any;
 }
 export async function setReaction(uid: string, workoutId: string, emoji: string) {
   check(await supabase.from('reactions')
@@ -203,11 +230,53 @@ export async function addMyGoal(uid: string, groupId: string, g: {
 export async function deleteGoal(goalId: string) {
   check(await supabase.from('goals').delete().eq('id', goalId));
 }
-// La meta que vale esta semana para una persona (la más nueva).
-export function activeGoal(goals: Goal[], uid: string): Goal | undefined {
-  const monday = weekStart();
+// La meta que vale en una semana (por defecto, esta) para una persona: la más nueva.
+export function activeGoal(goals: Goal[], uid: string, monday = weekStart()): Goal | undefined {
   return goals.find((g) => g.user_id === uid && g.starts_on <= monday && (g.ends_on == null || g.ends_on >= monday));
 }
 export function goalMet(goal: Goal, value: number): boolean {
   return goal.direction === 'como_maximo' ? value <= goal.target : value >= goal.target;
+}
+
+// ---------- Empujones (alientos y recordatorios) ----------
+export type NudgeKind = 'aliento' | 'recordatorio';
+export async function sendNudge(groupId: string, toUser: string, kind: NudgeKind) {
+  // from_user lo completa la base con tu id.
+  check(await supabase.from('nudges').insert({ group_id: groupId, to_user: toUser, kind }));
+}
+// Lo que te mandaron: empujones y reacciones a tus entrenos, lo más nuevo primero.
+export type Notice = {
+  key: string; at: string; from: { id: string; name: string; avatar: string | null };
+  kind: NudgeKind | 'reaccion'; text: string; workoutId?: string;
+};
+export async function myNotices(uid: string): Promise<Notice[]> {
+  const [nudges, reactions] = await Promise.all([
+    supabase.from('nudges').select('id, kind, message, created_at, from_user, profiles!nudges_from_user_fkey(name, avatar_path), groups(name)')
+      .eq('to_user', uid).order('created_at', { ascending: false }).limit(50).then(check),
+    supabase.from('reactions').select('user_id, emoji, created_at, workout_id, profiles!reactions_user_id_fkey(name, avatar_path), workouts!inner(user_id, activity)')
+      .eq('workouts.user_id', uid).neq('user_id', uid).order('created_at', { ascending: false }).limit(50).then(check),
+  ]);
+  const person = (id: string, p: Author | null) => ({ id, name: p?.name ?? '¿?', avatar: p?.avatar_path ?? null });
+  return [
+    ...(nudges as any[]).map((n): Notice => ({
+      key: n.id, at: n.created_at, from: person(n.from_user, n.profiles), kind: n.kind,
+      text: (n.kind === 'aliento' ? 'te mandó aliento' : 'te recordó tu meta') + (n.groups ? ` en ${n.groups.name}` : '')
+        + (n.message ? `: “${n.message}”` : ''),
+    })),
+    ...(reactions as any[]).map((r): Notice => ({
+      key: r.workout_id + r.user_id, at: r.created_at, from: person(r.user_id, r.profiles), kind: 'reaccion',
+      text: `reaccionó ${r.emoji} a tu ${r.workouts.activity || 'entreno'}`, workoutId: r.workout_id,
+    })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+}
+
+// ---------- Voto del lunes: quién se esforzó más ----------
+export type Vote = { voter: string; voted_for: string };
+export async function weekVotes(groupId: string, week: string): Promise<Vote[]> {
+  return check(await supabase.from('weekly_votes').select('voter, voted_for').eq('group_id', groupId).eq('week', week));
+}
+export async function castVote(uid: string, groupId: string, week: string, votedFor: string) {
+  // Un voto por persona, grupo y semana: si ya votaste, se cambia.
+  check(await supabase.from('weekly_votes').upsert(
+    { group_id: groupId, week, voter: uid, voted_for: votedFor }, { onConflict: 'group_id,week,voter' }));
 }

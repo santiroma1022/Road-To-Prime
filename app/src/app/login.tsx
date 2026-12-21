@@ -1,81 +1,58 @@
 // Entrar o crear cuenta con mail y contraseña (Supabase Auth).
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, View } from 'react-native';
 
-import { colors, kindStyle } from '@/components/theme';
-import { Button, Card, Field, Muted, showError, showInfo } from '@/components/ui';
+import { Icon, Logo } from '@/components/icon';
+import { colors, glassLime, glassStrong, shadow } from '@/components/theme';
+import { Button, Card, Field, Row, Screen, T, showInfo, tap } from '@/components/ui';
 import { signIn, signUp } from '@/lib/db';
 
+type Mode = 'entrar' | 'crear';
+
 export default function Login() {
-  const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<'entrar' | 'crear'>('entrar');
+  const [mode, setMode] = useState<Mode>('entrar');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const valid = email.includes('@') && password.length >= 6;
 
   const submit = async () => {
-    try {
-      if (mode === 'entrar') return await signIn(email.trim(), password); // el layout cambia de pantalla solo
-      const r = await signUp(email.trim(), password);
-      if (!r.session) {
-        showInfo('Revisá tu mail', 'Te mandamos un link para confirmar la cuenta. Confirmala y después entrá.');
-        setMode('entrar');
-      }
-    } catch (e) { showError(e); }
+    if (mode === 'entrar') return signIn(email.trim(), password); // el layout cambia de pantalla solo
+    const r = await signUp(email.trim(), password);
+    if (!r.session) {
+      showInfo('Revisá tu mail', 'Te mandamos un link para confirmar la cuenta. Confirmala y después entrá.');
+      setMode('entrar');
+    }
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
-        <LinearGradient colors={kindStyle.entrenamiento.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-          style={[s.hero, { paddingTop: insets.top + 48 }]}>
-          <View style={s.logo}><Text style={s.logoText}>RTP</Text></View>
-          <Text style={s.title}>Road To Prime</Text>
-          <Text style={s.tagline}>Llegá a tu mejor versión junto a tus amigos: se ponen metas, se ven el progreso y se empujan entre todos.</Text>
-          <View style={s.pills}>
-            <Pill icon="barbell" text="Entrenamiento" />
-            <Pill icon="phone-portrait" text="Menos pantalla" />
-          </View>
-        </LinearGradient>
-        <View style={s.form}>
-          <Card>
-            <Text style={s.formTitle}>{mode === 'entrar' ? 'Entrá a tu cuenta' : 'Creá tu cuenta'}</Text>
-            <Field label="Mail" value={email} onChangeText={setEmail} autoCapitalize="none"
-              keyboardType="email-address" autoComplete="email" placeholder="tu@mail.com" />
-            <Field label="Contraseña" value={password} onChangeText={setPassword} secureTextEntry
-              placeholder="Mínimo 6 caracteres" onSubmitEditing={() => valid && submit()} />
-            <Button title={mode === 'entrar' ? 'Entrar' : 'Crear cuenta'} onPress={submit} disabled={!valid} />
-          </Card>
-          <Button variant="ghost" title={mode === 'entrar' ? '¿No tenés cuenta? Creá una' : 'Ya tengo cuenta'}
-            onPress={() => setMode(mode === 'entrar' ? 'crear' : 'entrar')} />
-          <Muted small center>Tus datos solo los ven los grupos de los que formás parte.</Muted>
+    <Screen contentStyle={{ flexGrow: 1 }}>
+      <Row style={{ gap: 10 }}><Logo /><T w="bold">Road to Prime</T></Row>
+      <View style={{ flexGrow: 1, minHeight: 200, justifyContent: 'center', alignItems: 'flex-end', paddingRight: 46 }}>
+        <View style={[glassStrong, shadow, { width: 128, height: 128, borderRadius: 34, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-8deg' }] }]}>
+          <Icon name="dumbbell" size={68} stroke={2.6} />
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+      <T w="display" size={40}>Entrená con{'\n'}tus amigos.</T>
+      <T color={colors.soft}>Metas semanales, rachas y fotos, en grupo.</T>
+      <Card strong style={{ borderRadius: 30, padding: 16, marginHorizontal: -4, marginTop: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 6, padding: 4, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.08)' }}>
+          {([['entrar', 'Entrar'], ['crear', 'Crear cuenta']] as [Mode, string][]).map(([m, text]) => (
+            <Pressable key={m} onPress={() => { tap(); setMode(m); }} accessibilityRole="tab" accessibilityState={{ selected: mode === m }}
+              style={[{ flex: 1, height: 40, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }, mode === m && glassLime]}>
+              <T w={mode === m ? 'bold' : 'semi'} size={14} color={mode === m ? colors.lime : colors.ink}>{text}</T>
+            </Pressable>
+          ))}
+        </View>
+        <Field label="Mail" value={email} onChangeText={setEmail} autoCapitalize="none"
+          keyboardType="email-address" autoComplete="email" placeholder="tu@mail.com" />
+        <Field label="Contraseña" value={password} onChangeText={setPassword} secureTextEntry
+          autoComplete={mode === 'entrar' ? 'current-password' : 'new-password'} placeholder="Mínimo 6 caracteres" />
+        <Button title={mode === 'entrar' ? 'Entrar' : 'Crear cuenta'} onPress={submit} disabled={!valid} />
+        {mode === 'entrar'
+          ? <Button variant="ghost" title="¿Te olvidaste la contraseña?" onPress={() => router.push('/recuperar')} />
+          : <T size={13} color={colors.muted} center>Tus datos solo los ven los grupos de los que formás parte.</T>}
+      </Card>
+    </Screen>
   );
 }
-
-function Pill({ icon, text }: { icon: 'barbell' | 'phone-portrait'; text: string }) {
-  return (
-    <View style={s.pill}>
-      <Ionicons name={icon} size={14} color="#fff" />
-      <Text style={s.pillText}>{text}</Text>
-    </View>
-  );
-}
-
-const s = StyleSheet.create({
-  hero: { paddingHorizontal: 24, paddingBottom: 56, gap: 10, borderBottomLeftRadius: 32, borderBottomRightRadius: 32 },
-  logo: { width: 56, height: 56, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' },
-  logoText: { color: '#fff', fontWeight: '900', fontSize: 18, letterSpacing: 0.5 },
-  title: { color: '#fff', fontSize: 38, fontWeight: '900', letterSpacing: -1 },
-  tagline: { color: 'rgba(255,255,255,0.95)', fontSize: 16, lineHeight: 22, fontWeight: '500' },
-  pills: { flexDirection: 'row', gap: 8, marginTop: 6 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.2)' },
-  pillText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  form: { padding: 16, marginTop: -36, gap: 8, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  formTitle: { fontSize: 20, fontWeight: '800', color: colors.ink },
-});
