@@ -1,223 +1,264 @@
-// Piezas visuales reutilizables (botones, tarjetas, avatares...). Las pantallas se arman con esto,
+// Piezas visuales reutilizables (botones, vidrio, avatares...). Las pantallas se arman con esto,
 // así todas se ven iguales y un cambio de estilo se hace en un solo lugar.
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { useId, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput,
-  View, type StyleProp, type TextInputProps, type ViewStyle,
+  ActivityIndicator, Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
+  type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
-import { avatarColor, colors, radius, shadow, space } from './theme';
-
-export { colors };
-export type IconName = ComponentProps<typeof Ionicons>['name'];
+import { useSignedUrl } from '@/lib/photos';
+import { Icon, type IconName } from './icon';
+import { blob, colors, font, glass, glassLime, glassStrong, personStyle, sectionLabel, shadow } from './theme';
 
 // Vibración cortita al tocar (solo en el celular).
 export function tap() {
   if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
 }
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-export function Screen({ children, refresh, padBottom = 48 }: {
-  children: ReactNode; refresh?: ReactNode; padBottom?: number;
+// ---------- Texto ----------
+export function T({ w = 'regular', size = 15, color = colors.ink, center, style, ...props }: TextProps & {
+  w?: keyof typeof font; size?: number; color?: string; center?: boolean;
 }) {
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }}
-      contentContainerStyle={[s.screen, { paddingBottom: padBottom }]}
-      keyboardShouldPersistTaps="handled" refreshControl={refresh as any}>
-      {children}
-    </ScrollView>
+    <Text {...props} style={[
+      { fontFamily: font[w], fontSize: size, color, lineHeight: Math.round(size * (w === 'display' ? 1.08 : 1.4)) },
+      w === 'display' && { letterSpacing: size > 30 ? -0.9 : -0.4 }, center && { textAlign: 'center' }, style,
+    ]} />
   );
 }
-
-export function Card({ children, style, padded = true }: { children: ReactNode; style?: ViewStyle; padded?: boolean }) {
-  return <View style={[s.card, padded && { padding: space.lg }, style]}>{children}</View>;
+export function Label({ children, style }: { children: ReactNode; style?: StyleProp<TextStyle> }) {
+  return <Text style={[sectionLabel, style]}>{children}</Text>;
 }
 
-export function Title({ children }: { children: ReactNode }) {
-  return <Text style={s.title}>{children}</Text>;
-}
-export function H2({ children }: { children: ReactNode }) {
-  return <Text style={s.h2}>{children}</Text>;
-}
-// Título de sección chiquito en mayúsculas ("ESTA SEMANA").
-export function Section({ children, right }: { children: ReactNode; right?: ReactNode }) {
+// ---------- Fondo y estructura ----------
+// Fondo azul noche con luces difusas (celeste, lima y azul).
+export function Backdrop() {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const glows = [[colors.sky, 330, 90, 0.42], [colors.lime, 20, 460, 0.26], [colors.blue, 300, 730, 0.62]] as const;
   return (
-    <View style={[s.row, { justifyContent: 'space-between', marginTop: space.sm }]}>
-      <Text style={s.section}>{children}</Text>{right}
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg, pointerEvents: 'none' }]}>
+      <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
+        <Defs>
+          {glows.map(([c, , , o], i) => (
+            <RadialGradient key={c} id={`${id}${i}`} cx="50%" cy="50%" r="50%">
+              <Stop offset="0" stopColor={c} stopOpacity={o} />
+              <Stop offset="0.35" stopColor={c} stopOpacity={o * 0.72} />
+              <Stop offset="0.7" stopColor={c} stopOpacity={o * 0.2} />
+              <Stop offset="1" stopColor={c} stopOpacity={0} />
+            </RadialGradient>
+          ))}
+        </Defs>
+        {glows.map(([c, x, y], i) => <Circle key={c} cx={x} cy={y} r={235} fill={`url(#${id}${i})`} />)}
+      </Svg>
     </View>
   );
 }
-export function Muted({ children, small, center }: { children: ReactNode; small?: boolean; center?: boolean }) {
-  return <Text style={[s.muted, small && { fontSize: 13 }, center && { textAlign: 'center' }]}>{children}</Text>;
-}
-export function Body({ children, bold }: { children: ReactNode; bold?: boolean }) {
-  return <Text style={[s.body, bold && { fontWeight: '700' }]}>{children}</Text>;
+
+// Pantalla completa: fondo + encabezado + contenido que se desplaza + acción fija abajo.
+export function Screen({ children, title, sub, back, close, right, onRefresh, footer, tabs, contentStyle }: {
+  children: ReactNode; title?: string; sub?: string; back?: boolean; close?: boolean; right?: ReactNode;
+  onRefresh?: () => Promise<unknown>; footer?: ReactNode; tabs?: boolean; contentStyle?: StyleProp<ViewStyle>;
+}) {
+  const insets = useSafeAreaInsets();
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = onRefresh && (
+    <RefreshControl refreshing={refreshing} tintColor={colors.lime} onRefresh={async () => {
+      setRefreshing(true);
+      try { await onRefresh(); } finally { setRefreshing(false); }
+    }} />
+  );
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <Backdrop />
+      <ScrollView keyboardShouldPersistTaps="handled" refreshControl={refresh} showsVerticalScrollIndicator={false}
+        automaticallyAdjustKeyboardInsets
+        contentContainerStyle={[s.column, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + (tabs ? 124 : 32) }, contentStyle]}>
+        {title && (
+          <Row style={{ minHeight: 44 }}>
+            {back && <RoundButton icon="back" label="Volver" onPress={goBack} />}
+            <T w="display" size={back ? 32 : 34} style={{ flex: 1, minWidth: 0 }} numberOfLines={2} accessibilityRole="header">{title}</T>
+            {right}
+            {close && <RoundButton icon="close" label="Cerrar" onPress={goBack} />}
+          </Row>
+        )}
+        {sub && <T size={16} color={colors.soft} style={{ marginTop: -6 }}>{sub}</T>}
+        {children}
+      </ScrollView>
+      {footer && <View style={[s.column, { paddingTop: 10, paddingBottom: insets.bottom + 20 }]}>{footer}</View>}
+    </View>
+  );
 }
 
-export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[s.row, style]}>{children}</View>;
+}
+export function Wrap({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[s.row, { flexWrap: 'wrap', gap: 8 }, style]}>{children}</View>;
+}
+
+// Tarjeta de vidrio. "blur" desenfoca lo de atrás: usarlo cuando hay una foto o contenido debajo.
+export function Card({ children, style, strong, blur }: {
+  children: ReactNode; style?: StyleProp<ViewStyle>; strong?: boolean; blur?: boolean;
+}) {
+  return (
+    <View style={[s.card, strong ? [glassStrong, shadow] : glass, blur && { overflow: 'hidden' }, style]}>
+      {blur && <Blur />}
+      {children}
+    </View>
+  );
+}
+// El radio va también acá: sin él, en la web asoman las esquinas cuando la tarjeta está inclinada.
+export function Blur({ radius = 28 }: { radius?: number }) {
+  return <BlurView intensity={38} tint="dark" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]} />;
+}
+
+// Lista de filas separadas por una línea fina.
+export function ListItem({ title, value, onPress, first, color = colors.ink }: {
+  title: string; value?: string; onPress: () => void; first?: boolean; color?: string;
+}) {
+  return (
+    <Pressable onPress={() => { tap(); onPress(); }} accessibilityRole="button"
+      style={({ pressed }) => [s.item, !first && s.itemLine, pressed && { opacity: 0.7 }]}>
+      <T w="semi" color={color} style={{ flex: 1 }} numberOfLines={1}>{title}</T>
+      {value ? <T size={14} color={colors.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{value}</T> : null}
+      <Icon name="next" size={18} color={colors.muted} />
+    </Pressable>
+  );
+}
+
+// ---------- Campos ----------
+export function Field({ label, hint, style, ...props }: TextInputProps & { label: string; hint?: string }) {
   const [focus, setFocus] = useState(false);
   return (
-    <View style={{ gap: 6, flexGrow: 1, flexShrink: 1, minWidth: 110 }}>
-      <Text style={s.label}>{label}</Text>
-      <TextInput placeholderTextColor={colors.faint} {...props}
+    <View style={{ gap: 6, flexGrow: 1, flexShrink: 1 }}>
+      <T w="semi" size={13} color="#CFE6F8">{label}</T>
+      <TextInput placeholderTextColor={colors.faint} accessibilityLabel={label} selectionColor={colors.lime} {...props}
         onFocus={(e) => { setFocus(true); props.onFocus?.(e); }}
         onBlur={(e) => { setFocus(false); props.onBlur?.(e); }}
-        style={[s.input, focus && { borderColor: colors.brand, backgroundColor: '#fff' },
-          props.multiline && { minHeight: 84, textAlignVertical: 'top' }]} />
-      {hint ? <Text style={[s.muted, { fontSize: 12 }]}>{hint}</Text> : null}
+        style={[s.input, focus && { borderColor: colors.lime }, props.multiline && s.inputMulti, style]} />
+      {hint ? <T size={13} color={colors.muted}>{hint}</T> : null}
     </View>
   );
 }
 
-export function Button({ title, onPress, variant = 'primary', disabled, icon, color }: {
-  title: string; onPress: () => void | Promise<void>; variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
-  disabled?: boolean; icon?: IconName; color?: string;
+// ---------- Botones ----------
+// "primary": la pastilla de vidrio con flecha lima del diseño. "lime": sólida. "secondary": vidrio simple.
+export function Button({ title, onPress, variant = 'primary', disabled, style }: {
+  title: string; onPress: () => void | Promise<unknown>; variant?: 'primary' | 'lime' | 'secondary' | 'ghost' | 'danger';
+  disabled?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const [busy, setBusy] = useState(false);
   const press = async () => {
     if (busy) return;
     tap();
     setBusy(true);
-    try { await onPress(); } finally { setBusy(false); }
+    try { await onPress(); } catch (e) { showError(e); } finally { setBusy(false); }
   };
-  const main = color ?? colors.brand;
-  const bg = variant === 'primary' ? main : variant === 'secondary' ? '#fff' : 'transparent';
-  const fg = variant === 'primary' ? '#fff' : variant === 'danger' ? colors.danger : variant === 'secondary' ? colors.ink : main;
+  const fg = variant === 'lime' ? colors.bg : variant === 'danger' ? colors.danger : colors.ink;
   return (
-    <Pressable onPress={press} disabled={disabled || busy}
-      style={({ pressed }) => [s.button, { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
-        variant === 'secondary' && { borderWidth: 1, borderColor: colors.border },
-        pressed && { transform: [{ scale: 0.98 }] }]}>
-      {busy ? <ActivityIndicator color={fg} /> : (
-        <View style={[s.row, { gap: 8, flexWrap: 'nowrap' }]}>
-          {icon && <Ionicons name={icon} size={18} color={fg} />}
-          <Text style={[s.buttonText, { color: fg }]}>{title}</Text>
+    <Pressable onPress={press} disabled={disabled || busy} accessibilityRole="button"
+      style={({ pressed }) => [s.button,
+        variant === 'primary' && [s.primary, glassStrong, shadow], variant === 'secondary' && glass,
+        variant === 'lime' && { backgroundColor: colors.lime },
+        disabled && { opacity: 0.45 }, pressed && { opacity: 0.85, transform: [{ scale: 0.985 }] }, style]}>
+      {busy && variant !== 'primary' ? <ActivityIndicator color={fg} />
+        : <T w="bold" size={variant === 'primary' ? 17 : 15} color={fg}>{title}</T>}
+      {variant === 'primary' && (
+        <View style={[s.arrow, blob(title.length)]}>
+          {busy ? <ActivityIndicator color={colors.bg} /> : <Icon name="arrow" color={colors.bg} stroke={2.4} />}
         </View>
       )}
     </Pressable>
   );
 }
 
-// Botón redondo solo con ícono (ej. "invitar" en el encabezado).
-export function IconButton({ icon, onPress, color = colors.ink, bg = '#fff', size = 40, label }: {
-  icon: IconName; onPress: () => void; color?: string; bg?: string; size?: number; label?: string;
-}) {
+export function RoundButton({ icon, onPress, label, size = 44 }: { icon: IconName; onPress: () => void; label: string; size?: number }) {
   return (
-    <Pressable onPress={() => { tap(); onPress(); }} accessibilityLabel={label}
-      style={({ pressed }) => [{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg,
-        alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 }]}>
-      <Ionicons name={icon} size={size * 0.5} color={color} />
+    <Pressable onPress={() => { tap(); onPress(); }} accessibilityLabel={label} accessibilityRole="button"
+      hitSlop={size < 40 ? 8 : 0}
+      style={({ pressed }) => [s.center, glass, { width: size, height: size, borderRadius: size / 2 }, pressed && { opacity: 0.7 }]}>
+      <Icon name={icon} size={Math.round(size * 0.45)} />
     </Pressable>
   );
 }
 
-// Opciones en forma de "pastillas" (ej. tipo de grupo, día).
-export function Choice<T extends string>({ options, value, onChange, color = colors.brand }: {
-  options: { value: T; label: string; icon?: IconName }[]; value: T; onChange: (v: T) => void; color?: string;
+// Pastilla: opción que se elige (on = lima) o botoncito dentro de una fila.
+export function Chip({ text, on, onPress, small, disabled, children }: {
+  text: string; on?: boolean; onPress?: () => void; small?: boolean; disabled?: boolean; children?: ReactNode;
 }) {
   return (
-    <View style={s.row}>
-      {options.map((o) => {
-        const on = value === o.value;
-        return (
-          <Pressable key={o.value} onPress={() => { tap(); onChange(o.value); }}
-            style={[s.chip, on && { backgroundColor: color, borderColor: color }]}>
-            {o.icon && <Ionicons name={o.icon} size={15} color={on ? '#fff' : colors.muted} />}
-            <Text style={[s.chipText, on && { color: '#fff' }]}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <Pressable onPress={onPress && (() => { tap(); onPress(); })} disabled={disabled || !onPress}
+      accessibilityRole="button" accessibilityState={{ selected: !!on }}
+      style={({ pressed }) => [s.chip, small && { height: 36, paddingHorizontal: 12 }, on ? glassLime : glass, pressed && { opacity: 0.75 }]}>
+      <T w={on ? 'bold' : 'semi'} size={small ? 13 : 14} color={on ? colors.lime : colors.ink} numberOfLines={1}>{text}</T>
+      {children}
+    </Pressable>
   );
+}
+export function Choice<V extends string>({ options, value, onChange }: {
+  options: { value: V; label: string }[]; value: V; onChange: (v: V) => void;
+}) {
+  return <Wrap>{options.map((o) => <Chip key={o.value} text={o.label} on={o.value === value} onPress={() => onChange(o.value)} />)}</Wrap>;
 }
 
-export function Badge({ text, tone = 'muted', icon }: { text: string; tone?: 'ok' | 'warn' | 'muted' | 'brand'; icon?: IconName }) {
-  const map = {
-    ok: [colors.ok, colors.okSoft], warn: [colors.warn, colors.warnSoft],
-    muted: [colors.muted, '#EFEDE8'], brand: [colors.brand, colors.brandSoft],
-  } as const;
-  const [fg, bg] = map[tone];
-  return (
-    <View style={[s.badge, { backgroundColor: bg }]}>
-      {icon && <Ionicons name={icon} size={12} color={fg} />}
-      <Text style={{ color: fg, fontSize: 12, fontWeight: '700' }}>{text}</Text>
-    </View>
-  );
-}
-
-// Círculo con las iniciales de la persona, en un color propio.
-export function Avatar({ id, name, size = 36 }: { id: string; name: string; size?: number }) {
-  const initials = name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
-  return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: avatarColor(id),
-      alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontWeight: '800', fontSize: size * 0.38 }}>{initials}</Text>
-    </View>
-  );
-}
-// Varios avatares superpuestos ("caras del grupo").
-export function AvatarStack({ people, size = 28, max = 5 }: { people: { id: string; name: string }[]; size?: number; max?: number }) {
-  const shown = people.slice(0, max);
-  return (
-    <View style={{ flexDirection: 'row' }}>
-      {shown.map((p, i) => (
-        <View key={p.id} style={{ marginLeft: i ? -size * 0.3 : 0, borderWidth: 2, borderColor: '#fff', borderRadius: size }}>
-          <Avatar id={p.id} name={p.name} size={size} />
-        </View>
-      ))}
-      {people.length > max && (
-        <View style={{ marginLeft: -size * 0.3, width: size + 4, height: size + 4, borderRadius: size, backgroundColor: '#EFEDE8',
-          alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' }}>
-          <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>+{people.length - max}</Text>
-        </View>
-      )}
-    </View>
-  );
-}
-
-// Barra de progreso (0 a 1).
-export function Progress({ value, color = colors.brand, height = 8 }: { value: number; color?: string; height?: number }) {
+export function Progress({ value, color = colors.lime, height = 8 }: { value: number; color?: string; height?: number }) {
   const pct = Math.max(0, Math.min(1, value));
   return (
-    <View style={{ height, borderRadius: height, backgroundColor: '#EFEDE8', overflow: 'hidden' }}>
+    <View style={{ height, borderRadius: height, backgroundColor: colors.track, overflow: 'hidden' }}>
       <View style={{ width: `${pct * 100}%`, height, borderRadius: height, backgroundColor: color }} />
     </View>
   );
 }
 
+// ---------- Personas ----------
+export type Person = { id: string; name: string; avatar?: string | null };
+// Óvalo con la foto de perfil o la inicial. "ring" le pone el borde lima.
+export function Avatar({ person, size = 44, ring, shape }: { person: Person; size?: number; ring?: boolean; shape?: number }) {
+  const url = useSignedUrl(person.avatar);
+  const p = personStyle(person.id);
+  const b = blob(shape ?? p.shape);
+  return (
+    <View style={[s.center, b, { width: size, height: size, backgroundColor: p.color, overflow: 'hidden' },
+      ring && { borderWidth: size > 60 ? 3 : 2, borderColor: colors.lime }]}>
+      {url ? <Image source={{ uri: url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        : <T w="bold" size={size * 0.38}>{person.name.trim()[0]?.toUpperCase() ?? '?'}</T>}
+    </View>
+  );
+}
+export function AvatarStack({ people, size = 34, max = 5 }: { people: Person[]; size?: number; max?: number }) {
+  return (
+    <View style={{ flexDirection: 'row' }}>
+      {people.slice(0, max).map((p, i) => (
+        <View key={p.id} style={[blob(personStyle(p.id).shape), { padding: 2, backgroundColor: '#13284A', marginLeft: i ? -10 : 0 }]}>
+          <Avatar person={p} size={size} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// ---------- Estados ----------
 export function EmptyState({ icon, title, text, children }: { icon: IconName; title: string; text: string; children?: ReactNode }) {
   return (
-    <Card style={{ alignItems: 'center', gap: space.sm, paddingVertical: 28 }}>
-      <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name={icon} size={26} color={colors.brand} />
+    <Card strong style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
+      <View style={[s.center, blob(0), { width: 60, height: 60, backgroundColor: colors.lime }]}>
+        <Icon name={icon} size={26} color={colors.bg} />
       </View>
-      <Text style={[s.h2, { textAlign: 'center' }]}>{title}</Text>
-      <Muted center>{text}</Muted>
+      <T w="display" size={22} center>{title}</T>
+      <T color={colors.soft} center>{text}</T>
       {children}
     </Card>
   );
 }
-
-// Botón flotante abajo a la derecha (acción principal de la pantalla).
-export function Fab({ icon = 'add', label, onPress, color = colors.brand }: { icon?: IconName; label: string; onPress: () => void; color?: string }) {
-  return (
-    <Pressable onPress={() => { tap(); onPress(); }}
-      style={({ pressed }) => [s.fab, { backgroundColor: color, opacity: pressed ? 0.85 : 1 }]}>
-      <Ionicons name={icon} size={22} color="#fff" />
-      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 export function Loading() {
-  return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg }}>
-    <ActivityIndicator size="large" color={colors.brand} />
-  </View>;
-}
-
-export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[s.row, style]}>{children}</View>;
+  return <View style={[s.center, { flex: 1, backgroundColor: colors.bg }]}><ActivityIndicator size="large" color={colors.lime} /></View>;
 }
 
 // Muestra un error de forma que funcione en el celular y en la web.
@@ -240,20 +281,17 @@ export function confirmAsk(msg: string): Promise<boolean> {
 }
 
 const s = StyleSheet.create({
-  screen: { padding: space.lg, gap: space.md, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  card: { backgroundColor: colors.card, borderRadius: radius.lg, gap: space.md, ...shadow },
-  title: { fontSize: 30, fontWeight: '800', color: colors.ink, letterSpacing: -0.6 },
-  h2: { fontSize: 18, fontWeight: '800', color: colors.ink, letterSpacing: -0.2 },
-  section: { fontSize: 12, fontWeight: '800', color: colors.muted, letterSpacing: 1, textTransform: 'uppercase' },
-  muted: { color: colors.muted, fontSize: 15, lineHeight: 20 },
-  body: { color: colors.ink, fontSize: 16, lineHeight: 22 },
-  label: { fontSize: 13, fontWeight: '700', color: colors.ink },
-  input: { borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: colors.ink, backgroundColor: '#FAF9F7' },
-  button: { borderRadius: radius.md, paddingVertical: 14, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { fontSize: 16, fontWeight: '800' },
-  row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap', alignItems: 'center' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.border, backgroundColor: '#fff' },
-  chipText: { fontSize: 14, fontWeight: '700', color: colors.ink },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 4 },
-  fab: { position: 'absolute', right: 18, bottom: 22, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, paddingVertical: 14, borderRadius: radius.pill, ...shadow, shadowOpacity: 0.18 },
+  column: { paddingHorizontal: 20, gap: 14, maxWidth: 480, width: '100%', alignSelf: 'center' },
+  row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  card: { borderRadius: 28, padding: 18, gap: 12 },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58 },
+  itemLine: { borderTopWidth: 1, borderTopColor: colors.line },
+  // 16 px como mínimo: con menos, el iPhone hace zoom al tocar el campo.
+  input: { ...glass, height: 52, borderRadius: 18, paddingHorizontal: 16, fontFamily: font.medium, fontSize: 16, color: colors.ink, width: '100%' },
+  inputMulti: { height: 88, paddingTop: 14, textAlignVertical: 'top' },
+  button: { minHeight: 52, borderRadius: 30, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  primary: { height: 60, justifyContent: 'space-between', paddingLeft: 24, paddingRight: 8 },
+  arrow: { width: 44, height: 44, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
+  chip: { height: 40, paddingHorizontal: 14, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
 });

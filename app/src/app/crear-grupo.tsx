@@ -1,62 +1,57 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+// Crear un grupo: nombre y tipo. Después pasa directo a invitar.
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { colors, kindStyle, radius } from '@/components/theme';
-import { Button, Card, Field, Muted, Screen, Section, showError, tap } from '@/components/ui';
+import { Icon, type IconName } from '@/components/icon';
+import { blob, colors, glass, kindStyle } from '@/components/theme';
+import { Button, Field, Label, Screen, T, tap } from '@/components/ui';
 import { createGroup, type GroupKind } from '@/lib/db';
+import { useCurrentGroup } from '@/lib/current-group';
 
 const DESCRIPTION: Record<GroupKind, string> = {
-  entrenamiento: 'Cada uno carga sus entrenos con una foto de prueba y se los ven entre todos.',
-  pantalla: 'Cada uno carga su tiempo en pantalla del día con la captura del reporte.',
+  entrenamiento: 'Cada uno propone su meta y sube sus entrenos con foto.',
+  pantalla: 'Cada uno se pone un máximo por día y sube la captura del reporte.',
 };
 
 export default function CreateGroup() {
+  const { select } = useCurrentGroup();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<GroupKind>('entrenamiento');
-
   const create = async () => {
-    try {
-      const g = await createGroup(name.trim(), kind);
-      router.dismiss();               // cerramos este formulario…
-      router.push(`/grupo/${g.id}`);  // …y abrimos el grupo nuevo
-    } catch (e) { showError(e); }
+    const g = await createGroup(name.trim(), kind);
+    select(g.id);
+    router.dismissTo('/');         // cerramos los formularios…
+    router.push(`/grupo/${g.id}`); // …y abrimos el grupo nuevo, para invitar
   };
   return (
-    <Screen>
-      <Section>Tipo de grupo</Section>
-      {(['entrenamiento', 'pantalla'] as GroupKind[]).map((k) => {
-        const ks = kindStyle[k];
-        const on = kind === k;
-        return (
-          <Pressable key={k} onPress={() => { tap(); setKind(k); }}
-            style={[s.option, on && { borderColor: ks.color, backgroundColor: ks.soft }]}>
-            <View style={[s.icon, { backgroundColor: on ? ks.color : ks.soft }]}>
-              <Ionicons name={ks.icon} size={24} color={on ? '#fff' : ks.color} />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={s.title}>{ks.label}</Text>
-              <Text style={s.text}>{DESCRIPTION[k]}</Text>
-            </View>
-            <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={22} color={on ? ks.color : colors.faint} />
-          </Pressable>
-        );
-      })}
-      <Muted small>El tipo no se puede cambiar después.</Muted>
-      <Section>Nombre</Section>
-      <Card>
-        <Field label="Nombre del grupo" value={name} onChangeText={setName} maxLength={40}
-          placeholder={kind === 'entrenamiento' ? 'Ej: Los del gym' : 'Ej: Menos scroll'} />
-      </Card>
-      <Button title="Crear grupo" icon="add" color={kindStyle[kind].color} onPress={create} disabled={!name.trim()} />
+    <Screen title="Crear grupo" back footer={<Button title="Crear e invitar" onPress={create} disabled={!name.trim()} />}>
+      <Field label="Nombre del grupo" value={name} onChangeText={setName} maxLength={40}
+        placeholder={kind === 'entrenamiento' ? 'Ej: Los del Prime' : 'Ej: Desconectados'} />
+      <Label style={{ marginTop: 8 }}>¿De qué es el grupo?</Label>
+      {(['entrenamiento', 'pantalla'] as GroupKind[]).map((k, i) => (
+        <Option key={k} icon={kindStyle[k].icon} shape={i} title={kindStyle[k].label} text={DESCRIPTION[k]} on={kind === k} onPress={() => setKind(k)} />
+      ))}
+      <Option icon="book" shape={2} title="Estudio" text="Muy pronto." />
+      <T size={14} color={colors.soft}>Cada grupo es de un solo tipo y no se cambia después. Podés estar en varios a la vez.</T>
     </Screen>
   );
 }
 
-const s = StyleSheet.create({
-  option: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.border, backgroundColor: '#fff' },
-  icon: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 17, fontWeight: '800', color: colors.ink },
-  text: { fontSize: 13, color: colors.muted, lineHeight: 18 },
-});
+function Option({ icon, shape, title, text, on, onPress }: {
+  icon: IconName; shape: number; title: string; text: string; on?: boolean; onPress?: () => void;
+}) {
+  return (
+    <Pressable onPress={() => { tap(); onPress?.(); }} disabled={!onPress} accessibilityRole="radio" accessibilityState={{ checked: !!on, disabled: !onPress }}
+      style={[{ minHeight: 92, borderRadius: 26, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14 },
+        on ? { backgroundColor: colors.lime } : glass, !onPress && { opacity: 0.55 }]}>
+      <View style={[blob(shape), { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.bg : 'rgba(255,255,255,0.14)' }]}>
+        <Icon name={icon} size={22} color={on ? colors.lime : colors.ink} />
+      </View>
+      <View style={{ flex: 1, gap: 3 }}>
+        <T w="bold" size={17} color={on ? colors.bg : colors.ink}>{title}</T>
+        <T w={on ? 'medium' : 'regular'} size={13} color={on ? colors.bg : colors.muted}>{text}</T>
+      </View>
+    </Pressable>
+  );
+}

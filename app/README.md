@@ -4,13 +4,14 @@ App para iPhone y Android hecha con **Expo** (React Native), conectada a la base
 Es la primera versión funcional: simple a propósito, para probar la idea de punta a punta.
 
 ## Qué se puede hacer
-- Crear cuenta / entrar (mail y contraseña) y armar tu perfil (nombre + metas a largo plazo).
-- Crear grupos de **Entrenamiento** o **Menos pantalla** y estar en varios a la vez.
-- Invitar por link (botón "Invitar" adentro del grupo) o unirse pegando el link/código.
-- Entrenamiento: cargar un entreno con foto de prueba obligatoria y elegir en qué grupos publicarlo;
-  ver la actividad del grupo y reaccionar (🔥💪👏🙌).
-- Menos pantalla: cargar el tiempo de un día con la captura del reporte; ver el de todos.
-- Metas semanales propias (de una semana o "todas las semanas") y el resumen "Esta semana".
+- Crear cuenta / entrar / recuperar la contraseña, y armar tu perfil (foto, apodo y metas a largo plazo).
+- Crear grupos de **Entrenamiento** o **Menos pantalla**, estar en varios a la vez e invitar por link o código.
+- **Inicio**: tu última foto, racha y meta. **Tabla**: cómo viene el grupo esta semana, con botón para dar aliento.
+  **Muro**: las fotos, con reacciones de cualquier emoji. **Progreso**: rachas, récord, semana y actividades.
+- **Check-in** con foto obligatoria, eligiendo en qué grupos se publica; si completás la meta, hay festejo.
+- Menos pantalla: subir el tiempo de un día con la captura del reporte.
+- **Tu semana**: proponer la meta y ver la de los demás. **Resumen**: la semana que cerró y el voto a quien más se esforzó.
+- **Avisos**: alientos, recordatorios y reacciones que recibiste (adentro de la app; todavía no hay push).
 
 ## Cómo abrirla en tu celular (Windows)
 1. Instalá **Expo Go** en el celular (App Store o Google Play).
@@ -43,21 +44,28 @@ En Android: abrila en Chrome → menú ⋮ → **Instalar app** / Agregar a pant
 Lo que define cómo se ve al instalarla (ícono, nombre, colores) está en `public/`.
 
 ## Cómo está organizado
+El front vive en esta carpeta (`app/`) y el backend en `../supabase/`: se tocan por separado.
 ```
 src/
   app/                ← cada archivo es una pantalla (Expo Router)
-    _layout.tsx       ← navegación y qué pantallas se ven con/sin sesión
-    (tabs)/           ← las 3 pestañas de abajo: index (Grupos), cargar, perfil
-    login.tsx, crear-perfil.tsx, crear-grupo.tsx, unirse/
-    grupo/[id]/       ← un grupo: index (resumen de la semana + actividad) y meta
+    _layout.tsx       ← navegación, tipografías y qué pantallas se ven con/sin sesión
+    (tabs)/           ← las 4 pestañas: index (Inicio), tabla, muro, progreso
+    login, recuperar, nueva-clave, crear-perfil, ajustes, avisos
+    crear-grupo.tsx, unirse/
+    grupo/[id]/       ← index (invitar y miembros), meta (tu semana), resumen (voto del lunes)
     nuevo-entreno.tsx, nueva-pantalla.tsx  ← formularios de carga
+    entreno/[id].tsx  ← una foto a pantalla completa
+    meta-cumplida.tsx ← festejo
   components/
-    theme.ts          ← colores, tamaños y sombras: el estilo de toda la app
-    ui.tsx            ← piezas reutilizables (botones, tarjetas, avatares, barras)
-    photo-picker.tsx, photo-pager.tsx, profile-form.tsx
+    theme.ts          ← colores, tipografías, vidrio y óvalos: el estilo de toda la app
+    ui.tsx            ← piezas reutilizables (Screen, Card, Button, Chip, Avatar...)
+    icon.tsx          ← íconos y logo
   lib/
     supabase.ts       ← conexión con RoadBase
-    db.ts             ← TODAS las consultas a la base (el único archivo que habla con Supabase)
+    db.ts             ← TODAS las consultas a la base (el único archivo que habla con sus tablas)
+    current-group.tsx ← el grupo elegido y sus datos, compartidos por las 4 pestañas
+    progress.ts       ← cuentas de rachas, metas y resúmenes
+    photos.ts         ← links temporales de las fotos de perfil
     session.tsx       ← quién está conectado
     dates.ts          ← fechas con hora de Argentina (semana de lunes a domingo)
 ```
@@ -69,3 +77,5 @@ src/
 - El link de invitación depende de dónde abras la app: en la web es la dirección https de la página
   (lo puede abrir cualquiera); en Expo Go empieza con `exp://` y solo anda con la compu prendida;
   en la app instalada desde las tiendas empezará con `roadtoprime://`.
+- Para que ande "recuperar contraseña", en Supabase → Authentication → URL Configuration tiene que estar la dirección
+  de la versión web (como Site URL y en Redirect URLs). Desde el celular el link del mail también abre la web.

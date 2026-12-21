@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "roadtoprime",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "icon": "./assets/expo.icon"
     },
@@ -24,8 +24,8 @@
       "name": "Road To Prime",
       "shortName": "Road To Prime",
       "lang": "es",
-      "themeColor": "#E4572E",
-      "backgroundColor": "#F6F5F2",
+      "themeColor": "#0A1730",
+      "backgroundColor": "#0A1730",
       "description": "Llegá a tu mejor versión junto a tus amigos."
     },
     "plugins": [
@@ -33,7 +33,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0A1730",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
